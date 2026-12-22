@@ -26,14 +26,6 @@ jobs:
     # Pages/deploy credentials off the self-hosted (home-network) runner.
     permissions:
       contents: read
-    env:
-      # The Camoufox browser is PINNED and provisioned manually on the runner
-      # (see README). By default camoufox-js auto-installs the newest GitHub
-      # release *including prereleases*, and a broken arm64 alpha has shipped
-      # (extracts to fonts/config with no browser binary), silently breaking the
-      # build. This flag stops camoufox-js touching the pinned browser at all,
-      # and makes it skip the (optional) addon download gracefully at launch.
-      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -44,17 +36,14 @@ jobs:
       # Parser tests against saved Cinefil pages - cheap, offline, and catch a
       # broken parser before we spend a scrape on it.
       - run: npm test
-      # Fail loudly if the manually-pinned browser is incomplete, rather than
-      # letting the scrape blow up mid-run. These three files are all a launch
-      # needs (browser binary, version metadata, and the GeoIP db for geoip:true;
-      # addons are skipped via the flag above). We deliberately do NOT run
-      # `camoufox-js fetch` here - it would try to replace the pin with the
-      # newest (possibly broken) release.
-      - name: Verify pinned Camoufox is installed
+      # Fail loudly if the browser this camoucat version is paired with isn't on
+      # the runner (e.g. after a package bump), rather than letting the launch
+      # download it mid-run. Install it by hand with `npx camoucat fetch` (see
+      # README).
+      - name: Verify Camoucat browser is installed
         run: |
-          test -f ~/.cache/camoufox/camoufox-bin
-          test -f ~/.cache/camoufox/version.json
-          test -f ~/.cache/camoufox/GeoLite2-City.mmdb
+          npx --no-install camoucat version
+          npx --no-install camoucat version | grep -E '^ +Installed +Yes'
       - run: npm run build
       # Keep the raw HTML of every page the scrape loaded - especially when it
       # fails - so there's real markup to debug and test parser fixes against.
@@ -73,6 +62,9 @@ jobs:
 
   deploy:
     name: Deploy site
+    # Only main publishes, so the workflow can be run on a branch to test the
+    # scrape without touching the live site.
+    if: github.ref == 'refs/heads/main'
     # Stays on a GitHub-hosted runner so the Pages deploy credentials never
     # touch the self-hosted runner. Consumes the artifact uploaded by `build`.
     runs-on: ubuntu-latest
