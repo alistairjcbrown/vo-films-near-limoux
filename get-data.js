@@ -1,12 +1,13 @@
 const fs = require("fs");
 const path = require("path");
-// Camoufox is a hardened Firefox build with deep anti-fingerprinting. Using a
-// non-Chromium engine sidesteps the Cloudflare automation detection that none
-// of our Chromium-based attempts (stealth plugin, patchright) could clear -
-// that detection is what made the Turnstile checkbox loop endlessly.
-// (camoufox-js is ESM-only; requires Node >=22.12 / 24 to require() it - see
+// Camoucat (formerly Camoufox) is a hardened Firefox build with deep
+// anti-fingerprinting. Using a non-Chromium engine sidesteps the Cloudflare
+// automation detection that none of our Chromium-based attempts (stealth plugin,
+// patchright) could clear - that detection is what made the Turnstile checkbox
+// loop endlessly.
+// (camoucat is ESM-only; requires Node >=22.12 / 24 to require() it - see
 // .node-version.)
-const { Camoufox } = require("camoufox-js");
+const { Camoucat } = require("camoucat");
 const staticData = require("./data.json");
 const {
   VENUES_SELECTOR,
@@ -50,7 +51,13 @@ async function waitForCloudflare(page) {
   const deadline = Date.now() + CLOUDFLARE_TIMEOUT_MS;
   while (Date.now() < deadline) {
     await page.waitForTimeout(1000);
-    if (!(await isCloudflareChallenge(page))) {
+    // Clearing the challenge navigates, which can destroy the page context
+    // mid-check - treat that as "not settled yet" and look again.
+    const challenged = await isCloudflareChallenge(page).catch((error) => {
+      if (/context was destroyed|navigat/i.test(error.message)) return true;
+      throw error;
+    });
+    if (!challenged) {
       console.error("Cloudflare challenge cleared.");
       return;
     }
@@ -60,7 +67,7 @@ async function waitForCloudflare(page) {
   );
 }
 
-// A single Camoufox browser/context is shared across all page fetches so a
+// A single Camoucat browser/context is shared across all page fetches so a
 // cleared Cloudflare challenge (and its cookies) carries over between venues
 // instead of being re-solved for each one.
 let contextPromise;
@@ -68,8 +75,8 @@ let contextPromise;
 function getContext() {
   if (!contextPromise) {
     contextPromise = (async () => {
-      const browser = await Camoufox({
-        // Locally show the real window; in CI (no display) use Camoufox's
+      const browser = await Camoucat({
+        // Locally show the real window; in CI (no display) use Camoucat's
         // built-in virtual display (Xvfb) - a real headed Firefox inside a
         // virtual framebuffer, which is far less detectable than true headless.
         headless: process.env.CI ? "virtual" : false,
@@ -79,8 +86,8 @@ function getContext() {
         // Human-like cursor movement helps clear interactive Turnstile widgets.
         humanize: true,
       });
-      // viewport: null uses Camoufox's real window size; a pinned viewport both
-      // leaks automation and is rejected by Camoufox's patched Firefox build.
+      // viewport: null uses Camoucat's real window size; a pinned viewport both
+      // leaks automation and is rejected by Camoucat's patched Firefox build.
       return browser.newContext({ viewport: null });
     })();
   }
